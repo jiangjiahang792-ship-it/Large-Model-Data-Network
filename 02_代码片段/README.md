@@ -30,6 +30,7 @@
 | [OpenCV工业DataMatrixDPM识别.md](OpenCV工业DataMatrixDPM识别.md) | 金属DPM旋转候选、工件隔离、模块网格恢复和纠错 |
 | [OpenCV纯软件GS1DotCode识别.md](OpenCV纯软件GS1DotCode识别.md) | DotCode点阵恢复、方向/遮罩、模113校验和文本码集 |
 | [目标检测框面积判定.md](目标检测框面积判定.md) | 通用上下限列承载检测框面积、线性比例平方换算及范围判定 |
+| [客户端图像按日期保留.md](客户端图像按日期保留.md) | 客户端存图按自然日归档、每天一次安全清理和固定天数边界 |
 
 ## 新增片段
 
