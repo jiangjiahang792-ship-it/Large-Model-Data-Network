@@ -18,7 +18,7 @@
 private float GetOverlayWidth(float imageScale)
 {
     float dpi = Math.Max(1F, DeviceDpi / 96F);
-    return Math.Clamp(24F * imageScale, 8F * dpi, 18F * dpi);
+    return Math.Clamp(14F * imageScale, 4F * dpi, 9F * dpi);
 }
 
 private static PointF ImageToClient(PointF point, float scale, PointF origin) =>
@@ -32,13 +32,13 @@ private void DrawStatusPath(
     float scale,
     PointF origin)
 {
+    float dpi = Math.Max(1F, DeviceDpi / 96F);
     float width = GetOverlayWidth(scale);
     PointF start = ImageToClient(imageStart, scale, origin);
     PointF end = ImageToClient(imageEnd, scale, origin);
-    using Pen halo = new(Color.FromArgb(95, Color.White), width + 10F);
-    using Pen outline = new(Color.Black, width + 4F);
+    using Pen outline = new(Color.FromArgb(220, Color.Black), width + 2F * dpi);
     using Pen status = new(isOk ? Color.LimeGreen : Color.Red, width);
-    foreach (Pen pen in new[] { halo, outline, status })
+    foreach (Pen pen in new[] { outline, status })
     {
         pen.StartCap = LineCap.Round;
         pen.EndCap = LineCap.Round;
@@ -78,7 +78,7 @@ private void DrawStatusBadge(Graphics graphics, string text, Color color)
 ## 注意事项
 
 - 不要在 `Graphics.ScaleTransform` 仍生效时用固定 `Pen.Width`，否则画笔仍会跟着世界坐标缩放；优先显式转换点坐标。
-- 高对比叠加建议使用“半透明亮色带 + 黑色描边 + 红绿实线”，单层绿色在灰度图亮区容易消失。
+- 高对比叠加可使用“轻量黑色描边 + 红绿实线”；不要为了缩小时可见而叠加过宽的白色高亮带，否则会遮挡真实胶边和深度纹理。线宽应以目标窗口 DPI 下的实际观感验证，4～9 个逻辑屏幕像素可作为生产主界面的起始范围，并非固定标准。
 - 识别中心线可能只覆盖局部强响应。生产界面需要显示完整检测分段时，应单独绘制分段端点到端点路线，不能用卡尺矩形范围冒充胶路。
 - 频繁重绘时不要为每个采样点创建画笔；每次 `OnPaint` 按颜色复用少量 `Pen`，结束后统一释放。
 
@@ -86,5 +86,5 @@ private void DrawStatusBadge(Graphics graphics, string text, Color color)
 
 - 来源：三段深度图点胶检测主界面的胶路 ROI 与 OK/NG 状态显示。
 - 适用版本或环境：.NET 8 WinForms；同样适用于支持高 DPI 的 .NET 6 及以上 WinForms。
-- 验证情况：Debug/Release x64 构建和无界面回归通过；三段真实 TIFF 经 Socket 检测后，适应窗口与滚轮放大状态下胶路线均清晰，状态牌固定在画布右下角。
+- 验证情况：Debug/Release x64 构建和无界面回归通过；三段真实 TIFF 经 Socket 检测后，4～9 个逻辑屏幕像素的胶路线兼顾适应窗口可见性和胶边细节，去除粗白色高亮带后状态牌仍固定在画布右下角。
 - 最后更新：2026-12-21。
