@@ -18,6 +18,8 @@ chcp 65001
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 ```
 
+Windows PowerShell 5.1 读取脚本源码时不会把“无 BOM 的 UTF-8”稳定识别为 UTF-8；脚本内只要包含中文字符串、中文路径或中文异常消息，就可能按系统 ANSI 代码页解析并直接产生语法错误。需要兼容 Windows PowerShell 5.1 的 `.ps1` 文件应保存为 **UTF-8 BOM**，并实际使用 `powershell.exe -NoProfile -File ...` 回归；仅在 PowerShell 7 中运行通过不能代表客户机兼容。纯 C#、JSON 和 Markdown 文件仍按项目既有编码约定处理，不要把这一例外无差别扩散到全部文件。
+
 在脚本里读写文件时显式指定编码，不依赖默认值：
 
 ```powershell
