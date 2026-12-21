@@ -153,3 +153,67 @@ private void ApplyLanguage()
 
 - 所有用户可见文本都必须经过 `I18n.T`，键使用中文；设计器里的 `Text` 只作为默认中文兜底。
 - `PlaceholderText` 需要 .NET 6 及以上；.NET Framework 4.8 请改用旁边的提示标签。
+
+## 4. 非模态参数工具窗与临时叠加生命周期
+
+**解决什么问题**：双击图像测量结果进入参数设置时，模态对话框会锁住后方画布，用户无法一边缩放、平移图像一边核对测量 ROI；工具窗关闭后还容易残留旧叠加。
+
+**适用场景**：.NET WinForms 图像测量、视觉调参、波形或标注工具；主画布需要在参数窗打开期间继续交互。
+
+```csharp
+// 主窗体业务逻辑片段：控件仍应放在各自 Designer.cs。
+private MeasurementToolForm? _measurementToolForm;
+
+private void OpenMeasurementTool(MeasurementResult result)
+{
+    CloseMeasurementTool();
+    MeasurementToolForm form = new(result);
+    _measurementToolForm = form;
+    form.ParametersApplied += measurementToolForm_ParametersApplied;
+    form.FormClosed += measurementToolForm_FormClosed;
+    imageCanvas.ShowMeasurementOverlay(result.StableKey);
+    form.Show(this); // 非模态；禁止改回 ShowDialog。
+    form.Activate();
+}
+
+private void measurementToolForm_FormClosed(object? sender, FormClosedEventArgs e)
+{
+    if (sender is MeasurementToolForm form)
+    {
+        form.ParametersApplied -= measurementToolForm_ParametersApplied;
+        form.FormClosed -= measurementToolForm_FormClosed;
+    }
+
+    _measurementToolForm = null;
+    imageCanvas.HideMeasurementOverlay();
+}
+
+private void CloseMeasurementTool()
+{
+    if (_measurementToolForm is { IsDisposed: false } form)
+    {
+        form.Close();
+        return;
+    }
+
+    _measurementToolForm = null;
+    imageCanvas.HideMeasurementOverlay();
+}
+```
+
+**使用说明**：
+
+1. 工具窗使用 `Show(owner)`，并设置 `ShowInTaskbar = false`、`FormBorderStyle = SizableToolWindow`；不要设置 `DialogResult`、`AcceptButton` 或 `CancelButton` 来驱动关闭。
+2. “应用”事件只保存参数和重判缓存测量；图像算法较重时不要因公差变化重新跑完整识别。
+3. 当前测量项的临时 ROI 由主画布持有，工具窗只发事件，不直接操作算法对象。
+4. 切换工位/段号、重新加载图像、重新执行算法、编辑 ROI 和关闭主窗体时，统一调用 `CloseMeasurementTool()`。
+5. 常态分段显示与工具窗临时测量叠加使用两个独立状态，关闭工具窗只清理临时叠加，不能误删常态结果。
+
+**注意**：同一时间只保留一个工具窗；若允许多个窗体并存，必须为每个窗体绑定不可变结果快照，不能共用会被下一次检测覆盖的缓存引用。
+
+**来源与验证**：
+
+- 来源：工业视觉分段胶路公差调参交互。
+- 适用版本或环境：.NET 8 WinForms；模式同样适用于 .NET Framework WinForms。
+- 验证情况：Debug/Release 构建、无界面回归和发布版自测已验证；真实鼠标缩放和平移联动因现场操作中止，标记为未验证。
+- 最后更新：2026-12-21。
