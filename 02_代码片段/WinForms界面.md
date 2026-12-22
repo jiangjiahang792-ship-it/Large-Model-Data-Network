@@ -217,3 +217,63 @@ private void CloseMeasurementTool()
 - 适用版本或环境：.NET 8 WinForms；模式同样适用于 .NET Framework WinForms。
 - 验证情况：Debug/Release 构建、无界面回归和发布版自测已验证；真实鼠标缩放和平移联动因现场操作中止，标记为未验证。
 - 最后更新：2026-12-21。
+
+## 5. 多画布同步缩放下的鼠标十字光标
+
+**解决什么问题**：点胶前图、点胶后图和差分图同步缩放、平移时，鼠标只位于其中一个画布，另外画布仍需标出同一个原图像素位置，便于逐图核对结构和 Z 值。
+
+**适用场景**：尺寸一致、共享原图坐标系的多张工业视觉对照图；各画布可以具有独立控件尺寸，但显示的是同一像素坐标范围。
+
+```csharp
+// 画布内部只保存原图坐标，禁止保存来源画布的控件坐标。
+private PointF? _synchronizedCursorImagePoint;
+
+public void SetSynchronizedCursor(PointF? imagePoint)
+{
+    _synchronizedCursorImagePoint = imagePoint.HasValue && IsInsideImage(imagePoint.Value)
+        ? imagePoint
+        : null;
+    Invalidate();
+}
+
+private void DrawSynchronizedCursor(Graphics graphics, float scale, PointF origin)
+{
+    if (!_synchronizedCursorImagePoint.HasValue)
+    {
+        return;
+    }
+
+    PointF center = ImageToClient(_synchronizedCursorImagePoint.Value, scale, origin);
+    // 十字臂长和线宽使用固定屏幕像素；实际项目可增加黑色描边提高复杂背景可见性。
+    graphics.DrawLine(Pens.Yellow, center.X - 12F, center.Y, center.X + 12F, center.Y);
+    graphics.DrawLine(Pens.Yellow, center.X, center.Y - 12F, center.X, center.Y + 12F);
+}
+
+private void previewCanvas_MouseMove(object? sender, MouseEventArgs e)
+{
+    if (sender is not ZoomableImageCanvas source ||
+        !source.TryGetImagePixel(e.Location, out Point pixel))
+    {
+        SetAllCursors(null);
+        return;
+    }
+
+    // 使用像素中心，使三张图在相同整数像素上视觉对齐。
+    SetAllCursors(new PointF(pixel.X + 0.5F, pixel.Y + 0.5F));
+}
+```
+
+**注意**：
+
+1. 鼠标位置必须先由来源画布从控件坐标转换为原图坐标，再由每个目标画布分别转换回自身控件坐标；禁止直接复制 `MouseEventArgs.Location`。
+2. 十字光标属于临时叠加层，不得固化到 Bitmap，否则离开画布、缩放和平移后会残留，并污染算法输入或保存图。
+3. 十字臂长和线宽使用固定屏幕像素，图像坐标只决定中心位置；高 DPI 下应乘 `DeviceDpi / 96F`。
+4. 鼠标位于图像外的黑色留白时应清空光标；从一个画布移动到另一个画布时，可检查系统鼠标是否仍位于任一画布客户区，避免不必要闪烁。
+5. `MouseMove` 只更新内存状态并 `Invalidate()`，禁止写日志、保存配置或触发图像算法。
+
+**来源与验证**：
+
+- 来源：三维点胶参数页三画布同步定位。
+- 适用版本或环境：.NET 8 WinForms；同样适用于 .NET Framework WinForms。
+- 验证情况：Debug/Release x64 构建、同步坐标状态回归和发布版自测通过；真实参数窗口的三画布视觉对齐需要登录后人工复核，标记为未验证。
+- 最后更新：2026-12-22。
