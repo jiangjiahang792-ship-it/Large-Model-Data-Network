@@ -230,10 +230,14 @@ private PointF? _synchronizedCursorImagePoint;
 
 public void SetSynchronizedCursor(PointF? imagePoint)
 {
-    _synchronizedCursorImagePoint = imagePoint.HasValue && IsInsideImage(imagePoint.Value)
+    PointF? validPoint = imagePoint.HasValue && IsInsideImage(imagePoint.Value)
         ? imagePoint
         : null;
-    Invalidate();
+    Rectangle oldBounds = GetCursorBounds(_synchronizedCursorImagePoint);
+    Rectangle newBounds = GetCursorBounds(validPoint);
+    _synchronizedCursorImagePoint = validPoint;
+    if (!oldBounds.IsEmpty) Invalidate(oldBounds);
+    if (!newBounds.IsEmpty) Invalidate(newBounds);
 }
 
 private void DrawSynchronizedCursor(Graphics graphics, float scale, PointF origin)
@@ -269,11 +273,12 @@ private void previewCanvas_MouseMove(object? sender, MouseEventArgs e)
 2. 十字光标属于临时叠加层，不得固化到 Bitmap，否则离开画布、缩放和平移后会残留，并污染算法输入或保存图。
 3. 十字臂长和线宽使用固定屏幕像素，图像坐标只决定中心位置；高 DPI 下应乘 `DeviceDpi / 96F`。
 4. 鼠标位于图像外的黑色留白时应清空光标；从一个画布移动到另一个画布时，可检查系统鼠标是否仍位于任一画布客户区，避免不必要闪烁。
-5. `MouseMove` 只更新内存状态并 `Invalidate()`，禁止写日志、保存配置或触发图像算法。
+5. `MouseMove` 只更新内存状态，禁止写日志、保存配置或触发图像算法。高分辨率图像不能每次调用无参数 `Invalidate()` 整幅重绘；应分别刷新十字旧位置和新位置的小矩形，并在 `OnPaint` 中只重绘 `ClipRectangle` 对应的源图区域。
+6. 当前鼠标所在画布可直接使用系统 `Cursors.Cross` 即时反馈，只给另外画布绘制同步十字叠加，减少一次高频自定义重绘。
 
 **来源与验证**：
 
 - 来源：三维点胶参数页三画布同步定位。
 - 适用版本或环境：.NET 8 WinForms；同样适用于 .NET Framework WinForms。
-- 验证情况：Debug/Release x64 构建、同步坐标状态回归和发布版自测通过；真实参数窗口的三画布视觉对齐需要登录后人工复核，标记为未验证。
+- 验证情况：Debug/Release x64 构建、同步坐标状态、越界清除和局部无效区域回归及发布版自测通过；真实参数窗口的三画布视觉流畅度需要登录后人工复核，标记为未验证。
 - 最后更新：2026-12-22。
