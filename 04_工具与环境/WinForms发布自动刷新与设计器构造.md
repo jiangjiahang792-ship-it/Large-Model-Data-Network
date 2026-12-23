@@ -17,9 +17,10 @@ WinForms 主窗体如果构造函数依赖运行时服务，Visual Studio 设计
 ## 做法
 
 1. 为主窗体增加公共无参构造，只给只读运行时字段赋 `null!` 并调用 `InitializeComponent()`；不要在该构造中启动服务、读取配置或访问文件。正式组合根继续调用完整依赖注入构造。
-2. 在 `.csproj` 中增加 `AfterTargets="Build"` 目标，条件排除 `DesignTimeBuild`，并用 `SkipAutoPublish=true` 和 `NoBuild=true` 调用 `Publish`，防止发布目标递归触发重新发布。
-3. 固定 `PublishDir` 到项目下的 `publish\主程序\`，同时提供一个同目录的发布配置，便于用户在 VS 的发布界面手动选择。
-4. 发布后检查目标目录主程序时间戳，并执行无界面自测；不要只验证 `Compile`，因为 WinForms 资源和原生 DLL 可能未进入最终目录。
+2. 在 `.csproj` 中增加 `AfterTargets="Build"` 目标，条件排除 `DesignTimeBuild`，并用 `SkipAutoPublish=true` 和 `NoBuild=true` 调用 `Publish`，防止发布目标递归触发重新发布；若普通 Build 未生成对应 RID 产物，应在项目中声明 `RuntimeIdentifiers` 和 `RuntimeIdentifier`，或去掉 `NoBuild` 让发布目标自行构建。
+3. 固定 `PublishDir` 到项目下的 `publish\主程序\`，同时提供一个同目录的发布配置，便于用户在 VS 的发布界面手动选择。客户端没有 .NET 运行时时，主项目和发布配置都应设置 `RuntimeIdentifier=win-x64`、`SelfContained=true`。
+4. 检查解决方案的 `ProjectConfigurationPlatforms`：项目只支持 `x64` 时，`Any CPU`、`x64` 等解决方案配置必须映射到项目的 `x64`，否则 VS 可能显示项目“已跳过”。
+5. 发布后检查目标目录主程序时间戳、自包含运行库（例如 `coreclr.dll`、`hostfxr.dll`）并执行无界面自测；不要只验证 `Compile`，因为 WinForms 资源和原生 DLL 可能未进入最终目录。
 
 ## 示例
 
