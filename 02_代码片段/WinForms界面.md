@@ -220,15 +220,16 @@ private void CloseMeasurementTool()
 
 ## 5. 多画布同步缩放下的鼠标十字光标
 
-**解决什么问题**：点胶前图、点胶后图和差分图同步缩放、平移时，鼠标只位于其中一个画布，另外画布仍需标出同一个原图像素位置，便于逐图核对结构和 Z 值。
+**解决什么问题**：多张亮度图、差分图和深度图同步缩放、平移时，鼠标只位于其中一个画布，其他画布仍需标出同一个原图像素位置；同时要明显区分当前鼠标所在画布，便于逐图核对结构和 Z 值。
 
 **适用场景**：尺寸一致、共享原图坐标系的多张工业视觉对照图；各画布可以具有独立控件尺寸，但显示的是同一像素坐标范围。
 
 ```csharp
 // 画布内部只保存原图坐标，禁止保存来源画布的控件坐标。
 private PointF? _synchronizedCursorImagePoint;
+private bool _isSynchronizedCursorActive;
 
-public void SetSynchronizedCursor(PointF? imagePoint)
+public void SetSynchronizedCursor(PointF? imagePoint, bool isActiveSource)
 {
     PointF? validPoint = imagePoint.HasValue && IsInsideImage(imagePoint.Value)
         ? imagePoint
@@ -236,6 +237,7 @@ public void SetSynchronizedCursor(PointF? imagePoint)
     Rectangle oldBounds = GetCursorBounds(_synchronizedCursorImagePoint);
     Rectangle newBounds = GetCursorBounds(validPoint);
     _synchronizedCursorImagePoint = validPoint;
+    _isSynchronizedCursorActive = validPoint.HasValue && isActiveSource;
     if (!oldBounds.IsEmpty) Invalidate(oldBounds);
     if (!newBounds.IsEmpty) Invalidate(newBounds);
 }
@@ -248,9 +250,14 @@ private void DrawSynchronizedCursor(Graphics graphics, float scale, PointF origi
     }
 
     PointF center = ImageToClient(_synchronizedCursorImagePoint.Value, scale, origin);
-    // 十字臂长和线宽使用固定屏幕像素；实际项目可增加黑色描边提高复杂背景可见性。
-    graphics.DrawLine(Pens.Yellow, center.X - 12F, center.Y, center.X + 12F, center.Y);
-    graphics.DrawLine(Pens.Yellow, center.X, center.Y - 12F, center.X, center.Y + 12F);
+    float dpiScale = Math.Max(1F, DeviceDpi / 96F);
+    float armLength = (_isSynchronizedCursorActive ? 24F : 16F) * dpiScale;
+    using Pen outlinePen = new(Color.Black, (_isSynchronizedCursorActive ? 5F : 4F) * dpiScale);
+    using Pen cursorPen = new(Color.FromArgb(255, 145, 0), (_isSynchronizedCursorActive ? 3F : 2F) * dpiScale);
+    graphics.DrawLine(outlinePen, center.X - armLength, center.Y, center.X + armLength, center.Y);
+    graphics.DrawLine(outlinePen, center.X, center.Y - armLength, center.X, center.Y + armLength);
+    graphics.DrawLine(cursorPen, center.X - armLength, center.Y, center.X + armLength, center.Y);
+    graphics.DrawLine(cursorPen, center.X, center.Y - armLength, center.X, center.Y + armLength);
 }
 
 private void previewCanvas_MouseMove(object? sender, MouseEventArgs e)
@@ -262,8 +269,8 @@ private void previewCanvas_MouseMove(object? sender, MouseEventArgs e)
         return;
     }
 
-    // 使用像素中心，使三张图在相同整数像素上视觉对齐。
-    SetAllCursors(new PointF(pixel.X + 0.5F, pixel.Y + 0.5F));
+    // 使用像素中心，使所有图在相同整数像素上视觉对齐；来源画布使用大号样式。
+    SetAllCursors(source, new PointF(pixel.X + 0.5F, pixel.Y + 0.5F));
 }
 ```
 
@@ -274,11 +281,13 @@ private void previewCanvas_MouseMove(object? sender, MouseEventArgs e)
 3. 十字臂长和线宽使用固定屏幕像素，图像坐标只决定中心位置；高 DPI 下应乘 `DeviceDpi / 96F`。
 4. 鼠标位于图像外的黑色留白时应清空光标；从一个画布移动到另一个画布时，可检查系统鼠标是否仍位于任一画布客户区，避免不必要闪烁。
 5. `MouseMove` 只更新内存状态，禁止写日志、保存配置或触发图像算法。高分辨率图像不能每次调用无参数 `Invalidate()` 整幅重绘；应分别刷新十字旧位置和新位置的小矩形，并在 `OnPaint` 中只重绘 `ClipRectangle` 对应的源图区域。
-6. 当前鼠标所在画布可直接使用系统 `Cursors.Cross` 即时反馈，只给另外画布绘制同步十字叠加，减少一次高频自定义重绘。
+6. 当前鼠标所在画布建议使用大号橙色十字，其他画布使用稍小的同色十字；统一增加黑色描边，复杂灰度背景下仍能识别来源画布和同步位置。
+7. 多画布集合应统一循环同步视图和光标，禁止为三张、五张图分别复制事件逻辑；新增画布时只需加入集合并绑定同一事件入口。
+8. 回归测试除验证原图坐标和越界清理外，还应把控件绘制到测试位图并检查橙色像素，防止状态已更新但绘制颜色或调用入口遗漏。
 
 **来源与验证**：
 
-- 来源：三维点胶参数页三画布同步定位。
+- 来源：三维点胶参数页五画布同步定位。
 - 适用版本或环境：.NET 8 WinForms；同样适用于 .NET Framework WinForms。
-- 验证情况：Debug/Release x64 构建、同步坐标状态、越界清除和局部无效区域回归及发布版自测通过；真实参数窗口的三画布视觉流畅度需要登录后人工复核，标记为未验证。
-- 最后更新：2026-12-22。
+- 验证情况：Debug/Release x64 构建、五画布结构、同步坐标状态、活动画布橙色像素、越界清除、局部无效区域回归、固定发布版自测和真实三段四图后台 Socket 联调通过；真实参数窗口的五画布视觉流畅度需要登录后人工复核，标记为未验证。
+- 最后更新：2026-12-24。
