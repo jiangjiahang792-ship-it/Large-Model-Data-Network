@@ -293,3 +293,63 @@ private void previewCanvas_MouseMove(object? sender, MouseEventArgs e)
 - 适用版本或环境：.NET 8 WinForms；同样适用于 .NET Framework WinForms。
 - 验证情况：Debug/Release x64 构建、五画布结构、同步坐标状态、活动画布橙色像素、越界清除、旧位置擦除、静态层缓存复用、固定发布版自测和真实三段四图后台 Socket 联调通过；真实参数窗口修复后的五画布鼠标手感需要人工复核，标记为未验证。
 - 最后更新：2026-12-24。
+
+## 6. 测量极值驱动多画布同步定位
+
+**解决什么问题**：公差窗口只显示最小值和最大值数字时，无法快速确认算法取值位置是否正确；需要从表格按钮直接跳转到对应极值截面，并让多张亮度图、差分图和深度图保持同一观察位置。
+
+**适用场景**：测量结果已经保存极值几何，多画布共享原图坐标系，并已有统一视图同步与动态光标接口的 WinForms 工业视觉调参界面。
+
+```csharp
+public bool FocusImagePointAtMaximumZoom(PointF imagePoint)
+{
+    if (_image == null || !IsInsideImage(imagePoint))
+    {
+        return false;
+    }
+
+    _zoomFactor = MaximumZoomFactor;
+    float scale = GetDisplayScale();
+    PointF centeredOrigin = GetCenteredImageOrigin(scale);
+    PointF clientCenter = new(ClientSize.Width / 2F, ClientSize.Height / 2F);
+    _panOffset = new PointF(
+        clientCenter.X - centeredOrigin.X - imagePoint.X * scale,
+        clientCenter.Y - centeredOrigin.Y - imagePoint.Y * scale);
+    Invalidate();
+    ViewChanged?.Invoke(this, EventArgs.Empty);
+    return true;
+}
+
+private void LocateExtreme(PointF startPoint, PointF endPoint)
+{
+    PointF target = new(
+        (startPoint.X + endPoint.X) / 2F,
+        (startPoint.Y + endPoint.Y) / 2F);
+    if (!differenceCanvas.FocusImagePointAtMaximumZoom(target))
+    {
+        return;
+    }
+
+    // ViewChanged 先同步其余画布，再把动态十字与 XYZ 更新到相同原图像素。
+    Point pixel = new((int)MathF.Floor(target.X), (int)MathF.Floor(target.Y));
+    SetSynchronizedCursor(differenceCanvas, target, pixel);
+}
+```
+
+**注意**：
+
+1. 极值位置应由测量结果对象保存，不要在按钮点击时重新运行图像算法；胶宽、胶高和胶距可以分别保存对应极值测量线的两个端点。
+2. 定位目标优先使用测量线中点，避免把视图中心放在线段端头；胶距可使用胶线边界点和外框点的中点。
+3. 只让来源画布修改缩放和平移并触发一次 `ViewChanged`，其余画布复用既有同步机制复制视图，避免五个画布逐个计算并形成递归事件。
+4. 视图同步完成后再更新动态十字和 XYZ；来源画布使用活动大号光标，其余画布显示同步光标。
+5. 极值位置必须校验有限数值和图像边界；亮度图与深度图存在少量尺寸差异时，读取 Z 前还要分别检查深度帧边界。
+6. 没有单一空间位置的统计项，例如整段胶路数量，应显示但禁用定位按钮，不能伪造坐标。
+7. WinForms 新增按钮和表格列继续放在 `.Designer.cs`；业务窗体只发布带测量类型、极值类型和原图坐标的定位事件。
+8. 无界面自测中若会创建 WinForms 控件，应放在异步 Socket 等测试之后；控件初始化可能安装 UI 同步上下文，若后续异步代码依赖当前上下文且没有消息循环，测试可能等待不退出。
+
+**来源与验证**：
+
+- 来源：工业视觉分段测量公差窗口的极值核对交互。
+- 适用版本或环境：.NET 8 WinForms；同样适用于具有自定义缩放画布的 .NET Framework WinForms。
+- 验证情况：Debug/Release x64 构建、按钮布局、极值中点、最大缩放、目标居中、单次视图同步和固定发布版无界面自测通过；真实不同 DPI 界面效果待人工复核。
+- 最后更新：2026-12-24。
